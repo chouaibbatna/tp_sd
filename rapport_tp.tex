@@ -1,0 +1,467 @@
+\documentclass[12pt,a4paper]{article}
+
+% ========================== Packages ==========================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{float}
+
+\geometry{left=2cm, right=2cm, top=2.5cm, bottom=2.5cm}
+
+% ========================== Colors ==========================
+\definecolor{codegreen}{rgb}{0.25,0.49,0.31}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{codeblue}{rgb}{0.13,0.29,0.53}
+\definecolor{codebg}{rgb}{0.97,0.97,0.99}
+\definecolor{codered}{rgb}{0.6,0.1,0.1}
+\definecolor{primaryblue}{RGB}{41,65,122}
+\definecolor{darkblue}{RGB}{20,35,75}
+\definecolor{lightblue}{RGB}{220,230,245}
+
+% ========================== Listings Config ==========================
+\lstset{
+    language=Java,
+    backgroundcolor=\color{codebg},
+    basicstyle=\ttfamily\scriptsize,
+    breaklines=true,
+    breakatwhitespace=true,
+    captionpos=b,
+    commentstyle=\color{codegreen}\itshape,
+    keywordstyle=\color{codeblue}\bfseries,
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codered},
+    numbers=left,
+    numbersep=6pt,
+    stepnumber=1,
+    showstringspaces=false,
+    tabsize=4,
+    frame=single,
+    rulecolor=\color{codegray!30},
+    xleftmargin=1.5em,
+    framexleftmargin=1.5em,
+    aboveskip=1em,
+    belowskip=0.5em,
+    literate={é}{{\'e}}1 {è}{{\`e}}1 {ê}{{\^e}}1 {à}{{\`a}}1 {ù}{{\`u}}1
+             {â}{{\^a}}1 {ô}{{\^o}}1 {î}{{\^i}}1 {ë}{{\"e}}1 {ï}{{\"i}}1
+             {ç}{{\c{c}}}1 {û}{{\^u}}1 {ü}{{\"u}}1
+}
+
+% ========================== Header/Footer ==========================
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{primaryblue}{TP Systèmes Distribués}}
+\fancyhead[R]{\small\textcolor{primaryblue}{RAHMANI CHOUAIB}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0.3pt}
+
+% ========================== Title Config ==========================
+\titleformat{\section}{\Large\bfseries\color{primaryblue}}{\thesection}{1em}{}[\vspace{-0.5em}\textcolor{primaryblue}{\rule{\textwidth}{0.5pt}}]
+\titleformat{\subsection}{\large\bfseries\color{darkblue}}{\thesubsection}{1em}{}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=primaryblue,
+    urlcolor=primaryblue,
+    citecolor=primaryblue
+}
+
+% ========================== Document ==========================
+\begin{document}
+
+% ========================== Title Page ==========================
+\begin{titlepage}
+\begin{center}
+
+\vspace*{1cm}
+{\Large\textbf{Université des Sciences et de la Technologie}}\\[0.3cm]
+{\large Département d'Informatique}\\[2cm]
+
+\textcolor{primaryblue}{\rule{\textwidth}{2pt}}\\[0.5cm]
+{\Huge\bfseries\textcolor{primaryblue}{Travaux Pratiques}}\\[0.3cm]
+{\Huge\bfseries\textcolor{primaryblue}{Systèmes Distribués}}\\[0.3cm]
+\textcolor{primaryblue}{\rule{\textwidth}{2pt}}\\[1.5cm]
+
+{\LARGE\bfseries Partie 01-02}\\[0.3cm]
+{\Large Implémentation des Protocoles de Messagerie}\\[0.2cm]
+{\Large SMTP, POP3, IMAP et Interface WebMail}\\[2cm]
+
+\begin{tabular}{rl}
+\textbf{Réalisé par :} & \textbf{RAHMANI CHOUAIB} \\[0.5cm]
+\textbf{Module :} & Systèmes Distribués \\[0.3cm]
+\textbf{Année universitaire :} & 2025 -- 2026 \\
+\end{tabular}
+
+\vfill
+
+\end{center}
+\end{titlepage}
+
+% ========================== Table of Contents ==========================
+\tableofcontents
+\newpage
+
+% ========================== Introduction ==========================
+\section{Introduction}
+
+Ce rapport présente l'implémentation d'un système de messagerie électronique distribué réalisé dans le cadre du module \textbf{Systèmes Distribués}. Le projet couvre les protocoles fondamentaux de la messagerie :
+
+\begin{itemize}[leftmargin=2em]
+    \item \textbf{SMTP} (Simple Mail Transfer Protocol) -- envoi d'e-mails (port 2525)
+    \item \textbf{POP3} (Post Office Protocol v3) -- récupération d'e-mails (port 110)
+    \item \textbf{IMAP} (Internet Message Access Protocol) -- accès avancé aux boîtes aux lettres (port 1430)
+    \item \textbf{WebMail} -- interface web accessible via HTTP (port 8080)
+    \item \textbf{RMI} -- interface de service distant pour les opérations mail
+\end{itemize}
+
+\subsection{Architecture du Projet}
+
+Le projet est structuré en \textbf{Maven} avec le \texttt{groupId} \texttt{org.example} et l'\texttt{artifactId} \texttt{Messagerie}. Les fichiers sources se trouvent dans \texttt{src/main/java/org/example/}. Les e-mails sont stockés sous forme de fichiers texte dans le répertoire \texttt{mailserver/<username>/}.
+
+\begin{table}[H]
+\centering
+\caption{Composants du système}
+\begin{tabular}{lll}
+\toprule
+\textbf{Fichier} & \textbf{Rôle} & \textbf{Port} \\
+\midrule
+\texttt{SmtpServer.java} & Serveur SMTP (envoi) & 2525 \\
+\texttt{Pop3Server.java} & Serveur POP3 (réception) & 110 \\
+\texttt{ImapServer.java} & Serveur IMAP (accès avancé) & 1430 \\
+\texttt{ServerGUI.java} & Interface graphique Swing & -- \\
+\texttt{WebMailServer.java} & Serveur HTTP / API REST & 8080 \\
+\texttt{MailService.java} & Interface RMI & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ========================== SMTP ==========================
+\newpage
+\section{Serveur SMTP -- \texttt{SmtpServer.java}}
+
+\subsection{Description}
+
+Le serveur SMTP écoute sur le \textbf{port 2525} et gère l'envoi des e-mails. Il implémente les commandes conformes au \textbf{RFC 5321} : \texttt{HELO/EHLO}, \texttt{MAIL FROM}, \texttt{RCPT TO}, \texttt{DATA}, \texttt{RSET}, \texttt{NOOP} et \texttt{QUIT}.
+
+\subsection{Machine à états SMTP}
+
+Le serveur utilise une machine à états \texttt{SmtpState} avec les transitions suivantes :
+
+\begin{tcolorbox}[colback=lightblue, colframe=primaryblue, title=États SMTP]
+\begin{enumerate}
+    \item \texttt{CONNECTED} $\rightarrow$ état initial après connexion
+    \item \texttt{HELO\_RECEIVED} $\rightarrow$ après réception d'un \texttt{HELO/EHLO}
+    \item \texttt{MAIL\_FROM\_SET} $\rightarrow$ après \texttt{MAIL FROM:<adresse>}
+    \item \texttt{RCPT\_TO\_SET} $\rightarrow$ après \texttt{RCPT TO:<adresse>}
+    \item \texttt{DATA\_RECEIVING} $\rightarrow$ réception du corps du message (terminé par ``\texttt{.}'')
+\end{enumerate}
+\end{tcolorbox}
+
+\subsection{Fonctionnalités clés}
+\begin{itemize}
+    \item \textbf{Timeout de session} : 5 minutes (RFC 5321 §4.5.3.2)
+    \item \textbf{Commandes insensibles à la casse} : normalisation en majuscules (RFC 5321 §2.4)
+    \item \textbf{Dot-stuffing} : gestion des lignes commençant par ``\texttt{..}'' (RFC 5321 §4.5.2)
+    \item \textbf{Stockage fichier} : les e-mails sont enregistrés dans \texttt{mailserver/<destinataire>/}
+    \item \textbf{Multi-destinataires} : support de plusieurs \texttt{RCPT TO}
+\end{itemize}
+
+\subsection{Code source}
+
+\lstinputlisting[caption={SmtpServer.java -- Serveur et session SMTP}, label=lst:smtp]{src/main/java/org/example/SmtpServer.java}
+
+% ========================== POP3 ==========================
+\newpage
+\section{Serveur POP3 -- \texttt{Pop3Server.java}}
+
+\subsection{Description}
+
+Le serveur POP3 écoute sur le \textbf{port 110} et permet de récupérer les e-mails. Il implémente les commandes conformes au \textbf{RFC 1939} : \texttt{USER}, \texttt{PASS}, \texttt{STAT}, \texttt{LIST}, \texttt{RETR}, \texttt{DELE}, \texttt{RSET} et \texttt{QUIT}.
+
+\subsection{Fonctionnalités clés}
+
+\begin{itemize}
+    \item \textbf{Verrouillage de boîte aux lettres} : utilisation de \texttt{ConcurrentHashMap} pour le verrouillage exclusif (RFC 1939 §8), empêchant deux sessions simultanées sur la même boîte
+    \item \textbf{Marquage pour suppression} : les messages marqués par \texttt{DELE} ne sont supprimés physiquement qu'à la commande \texttt{QUIT}
+    \item \textbf{STAT/LIST} excluent les messages marqués (RFC 1939 §5)
+    \item \textbf{RETR} refuse les messages marqués pour suppression
+    \item \textbf{RSET} annule tous les marquages de suppression
+    \item \textbf{Libération automatique du verrou} en cas de déconnexion inattendue
+\end{itemize}
+
+\subsection{Code source}
+
+\lstinputlisting[caption={Pop3Server.java -- Serveur et session POP3}, label=lst:pop3]{src/main/java/org/example/Pop3Server.java}
+
+% ========================== IMAP ==========================
+\newpage
+\section{Serveur IMAP -- \texttt{ImapServer.java}}
+
+\subsection{Description}
+
+Le serveur IMAP écoute sur le \textbf{port 1430} et implémente le protocole \textbf{IMAP4rev1}. Contrairement à POP3, IMAP permet un accès en ligne aux messages avec gestion avancée des drapeaux et des recherches.
+
+\subsection{Machine à états IMAP}
+
+\begin{tcolorbox}[colback=lightblue, colframe=primaryblue, title=États IMAP]
+\begin{enumerate}
+    \item \texttt{NOT\_AUTHENTICATED} $\rightarrow$ état initial
+    \item \texttt{AUTHENTICATED} $\rightarrow$ après \texttt{LOGIN} réussi
+    \item \texttt{SELECTED} $\rightarrow$ après \texttt{SELECT INBOX}
+    \item \texttt{LOGOUT} $\rightarrow$ après \texttt{LOGOUT}
+\end{enumerate}
+\end{tcolorbox}
+
+\subsection{Commandes supportées}
+
+\begin{table}[H]
+\centering
+\caption{Commandes IMAP implémentées}
+\begin{tabular}{lll}
+\toprule
+\textbf{État} & \textbf{Commande} & \textbf{Description} \\
+\midrule
+Tous & \texttt{CAPABILITY} & Annonce les capacités du serveur \\
+Tous & \texttt{NOOP} & Opération nulle \\
+Tous & \texttt{LOGOUT} & Déconnexion \\
+Non auth. & \texttt{LOGIN} & Authentification (user + password) \\
+Authentifié & \texttt{SELECT} & Sélection d'une boîte aux lettres \\
+Authentifié & \texttt{LIST} & Liste des boîtes aux lettres \\
+Authentifié & \texttt{LSUB} & Liste des abonnements \\
+Sélectionné & \texttt{FETCH} & Récupération de messages \\
+Sélectionné & \texttt{STORE} & Modification des drapeaux \\
+Sélectionné & \texttt{SEARCH} & Recherche de messages \\
+Sélectionné & \texttt{EXPUNGE} & Suppression des messages marqués \\
+Sélectionné & \texttt{CLOSE} & Fermeture de la boîte \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Fonctionnalités avancées}
+\begin{itemize}
+    \item \textbf{FETCH} : supporte \texttt{FLAGS}, \texttt{RFC822.SIZE}, \texttt{BODY[]}, \texttt{BODY[HEADER]}, \texttt{BODY.PEEK[]}, \texttt{INTERNALDATE} et \texttt{ENVELOPE}
+    \item \textbf{STORE} : \texttt{+FLAGS}, \texttt{-FLAGS} pour ajouter/retirer \texttt{\textbackslash Seen} et \texttt{\textbackslash Deleted}
+    \item \textbf{SEARCH} : critères \texttt{ALL}, \texttt{FROM}, \texttt{SUBJECT}, \texttt{UNSEEN}, \texttt{SEEN}, \texttt{DELETED}
+    \item \textbf{Séquences} : parsing de \texttt{1}, \texttt{1:3}, \texttt{1,3,5}, \texttt{1:*}
+    \item \textbf{Verrouillage exclusif} de boîte aux lettres
+    \item \textbf{Parsing des arguments LOGIN} avec support des chaînes entre guillemets
+\end{itemize}
+
+\subsection{Code source}
+
+\lstinputlisting[caption={ImapServer.java -- Serveur et session IMAP}, label=lst:imap]{src/main/java/org/example/ImapServer.java}
+
+% ========================== ServerGUI ==========================
+\newpage
+\section{Interface Graphique -- \texttt{ServerGUI.java}}
+
+\subsection{Description}
+
+La classe \texttt{ServerGUI} fournit une interface graphique \textbf{Swing} réutilisable pour surveiller et contrôler chaque serveur. Elle affiche le nom du serveur, le port, le nombre de clients connectés, un journal des événements et un bouton Démarrer/Arrêter.
+
+\subsection{Caractéristiques}
+\begin{itemize}
+    \item \textbf{Thème sombre} avec palette de couleurs professionnelle
+    \item \textbf{Thread-safe} : utilise \texttt{SwingUtilities.invokeLater()} et \texttt{AtomicInteger}
+    \item \textbf{Interface \texttt{ServerController}} : pattern callback pour le contrôle start/stop
+    \item \textbf{Positionnement automatique} des fenêtres côte à côte (SMTP, POP3, IMAP)
+    \item \textbf{Journal horodaté} des connexions, déconnexions et commandes
+\end{itemize}
+
+\subsection{Code source}
+
+\lstinputlisting[caption={ServerGUI.java -- Interface graphique réutilisable}, label=lst:gui]{src/main/java/org/example/ServerGUI.java}
+
+% ========================== WebMail ==========================
+\newpage
+\section{Serveur WebMail -- \texttt{WebMailServer.java}}
+
+\subsection{Description}
+
+Le serveur WebMail est un serveur HTTP léger basé sur \texttt{com.sun.net.httpserver} qui fournit une \textbf{API REST} et sert les fichiers statiques de l'interface web (\texttt{webapp/}).
+
+\subsection{Points d'accès (API Endpoints)}
+
+\begin{table}[H]
+\centering
+\caption{API REST du WebMail}
+\begin{tabular}{llp{6.5cm}}
+\toprule
+\textbf{Méthode} & \textbf{URL} & \textbf{Description} \\
+\midrule
+POST & \texttt{/api/login} & Authentification (crée le dossier utilisateur si absent) \\
+GET & \texttt{/api/inbox?user=X} & Liste des e-mails de l'utilisateur \\
+GET & \texttt{/api/email?user=X\&id=Y} & Lecture d'un e-mail spécifique \\
+POST & \texttt{/api/send} & Envoi d'un e-mail via le serveur SMTP local \\
+DELETE & \texttt{/api/delete?user=X\&id=Y} & Suppression d'un e-mail \\
+GET & \texttt{/} & Sert les fichiers statiques (HTML, CSS, JS) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Fonctionnalités}
+\begin{itemize}
+    \item \textbf{Envoi via SMTP} : le handler \texttt{SendHandler} se connecte au serveur SMTP local (port 2525) pour envoyer les e-mails
+    \item \textbf{Support CORS} : headers \texttt{Access-Control-Allow-Origin} pour les requêtes cross-origin
+    \item \textbf{Sécurité} : protection contre le path traversal (\texttt{..})
+    \item \textbf{Parsing JSON} : implémentation légère sans bibliothèque externe
+    \item \textbf{Serveur de fichiers statiques} avec détection MIME
+\end{itemize}
+
+\subsection{Code source}
+
+\lstinputlisting[caption={WebMailServer.java -- Serveur HTTP et API REST}, label=lst:webmail]{src/main/java/org/example/WebMailServer.java}
+
+% ========================== MailService RMI ==========================
+\newpage
+\section{Interface RMI -- \texttt{MailService.java}}
+
+\subsection{Description}
+
+L'interface \texttt{MailService} définit un service distant \textbf{Java RMI} (Remote Method Invocation) pour accéder aux opérations de messagerie de manière distribuée.
+
+\subsection{Méthodes exposées}
+
+\begin{table}[H]
+\centering
+\caption{Méthodes du service RMI}
+\begin{tabular}{lp{8cm}}
+\toprule
+\textbf{Méthode} & \textbf{Description} \\
+\midrule
+\texttt{login(username)} & Authentification, retourne un token de session \\
+\texttt{getInbox(token)} & Récupère la liste des e-mails \\
+\texttt{readEmail(token, emailId)} & Lit le contenu d'un e-mail \\
+\texttt{deleteEmail(token, emailId)} & Supprime un e-mail \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Code source}
+
+\lstinputlisting[caption={MailService.java -- Interface RMI}, label=lst:rmi]{src/main/java/org/example/MailService.java}
+
+% ========================== Diagramme d'Architecture ==========================
+\newpage
+\section{Architecture Globale}
+
+\subsection{Diagramme de communication}
+
+\begin{tcolorbox}[colback=codebg, colframe=primaryblue, title=Flux de communication]
+\begin{verbatim}
+  +-------------+        +-------------+       +-------------+
+  |   Client    |  SMTP  |    SMTP     | save  |  mailserver/|
+  |  (Telnet/   |------->|   Server    |------>|  <user>/    |
+  |   WebMail)  |  :2525 |             |       |  *.txt      |
+  +-------------+        +-------------+       +------+------+
+                                                      |
+  +-------------+        +-------------+       read   |
+  |   Client    |  POP3  |    POP3     |<-------------+
+  |  (Telnet)   |<------>|   Server    |              |
+  +-------------+  :110  +-------------+              |
+                                                      |
+  +-------------+        +-------------+       read   |
+  |   Client    |  IMAP  |    IMAP     |<-------------+
+  |  (Telnet)   |<------>|   Server    |
+  +-------------+  :1430 +-------------+
+
+  +-------------+        +-------------+
+  |  Navigateur |  HTTP  |   WebMail   |---> SMTP :2525
+  |    Web      |<------>|   Server    |---> mailserver/
+  +-------------+  :8080 +-------------+
+\end{verbatim}
+\end{tcolorbox}
+
+\subsection{Stockage des e-mails}
+
+Les e-mails sont stockés sous forme de fichiers texte dans l'arborescence :
+\begin{verbatim}
+    mailserver/
+    ├── user1/
+    │   ├── 20260330_075300.txt
+    │   └── 20260330_080000.txt
+    └── user2/
+        └── 20260330_081500.txt
+\end{verbatim}
+
+Chaque fichier contient les en-têtes (\texttt{From}, \texttt{To}, \texttt{Subject}, \texttt{Date}) suivis du corps du message.
+
+% ========================== Tests ==========================
+\section{Tests et Validation}
+
+\subsection{Test du serveur SMTP via Telnet}
+
+\begin{lstlisting}[language={}, caption={Session SMTP via Telnet}]
+$ telnet localhost 2525
+220 localhost SMTP Server Ready
+HELO test
+250 Hello test
+MAIL FROM:<alice@local>
+250 OK Sender: alice@local
+RCPT TO:<bob@local>
+250 OK Recipient: bob@local
+DATA
+354 Start input; end with <CRLF>.<CRLF>
+Subject: Test message
+Hello Bob, ceci est un test.
+.
+250 OK Message delivered
+QUIT
+221 Bye
+\end{lstlisting}
+
+\subsection{Test du serveur POP3 via Telnet}
+
+\begin{lstlisting}[language={}, caption={Session POP3 via Telnet}]
+$ telnet localhost 110
++OK POP3 server ready
+USER bob
++OK User accepted
+PASS test
++OK Password accepted
+STAT
++OK 1 156
+LIST
++OK 1 messages
+1 156
+.
+RETR 1
++OK 156 octets
+From: alice@local
+To: bob@local
+Subject: Test message
+...
+.
+QUIT
++OK POP3 server signing off
+\end{lstlisting}
+
+% ========================== Conclusion ==========================
+\section{Conclusion}
+
+Ce TP a permis de mettre en pratique les concepts fondamentaux des \textbf{systèmes distribués} à travers l'implémentation complète d'un système de messagerie. Les points clés réalisés sont :
+
+\begin{enumerate}
+    \item \textbf{Programmation réseau} : utilisation des sockets TCP pour implémenter les protocoles SMTP, POP3 et IMAP
+    \item \textbf{Conformité RFC} : respect des spécifications (RFC 5321, RFC 1939) avec gestion des états, dot-stuffing, timeouts et verrouillage exclusif
+    \item \textbf{Architecture multi-threadée} : chaque client est géré dans un thread dédié
+    \item \textbf{Interface graphique} : composant Swing réutilisable pour le monitoring en temps réel
+    \item \textbf{API REST} : serveur HTTP pour l'interface WebMail avec communication inter-serveurs
+    \item \textbf{Java RMI} : interface de service distant pour l'accès aux opérations de messagerie
+\end{enumerate}
+
+\end{document}

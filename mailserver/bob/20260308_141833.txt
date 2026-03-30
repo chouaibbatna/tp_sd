@@ -1,0 +1,20 @@
+From: alice@example.com
+To: bob@example.com
+Date: dim., 08 mars 2026 14:18:33 +0100
+Subject: Test Email
+
+Subject: Test email
+
+Hello Bob,
+This email was sent using Telnet.
+
+Regards
+Alice
+.
+.
+DZATA
+.
+QuiUIT
+fdklq
+dDATA
+QUIT

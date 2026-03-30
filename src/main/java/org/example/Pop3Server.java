@@ -2,26 +2,61 @@ package org.example;
 import java.io.*;
 import java.net.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class Pop3Server {
-    private static final int PORT = 1100; // Custom port to avoid conflicts
-    private List<File> emails;
-    private List<Boolean> deletionFlags = new ArrayList<>();
+    private static final int PORT = 110;
+    private static ServerSocket serverSocket;
+    private static volatile boolean running = false;
+    private static ServerGUI gui;
 
     public static void main(String[] args) {
-        try (ServerSocket serverSocket = new ServerSocket(PORT)) {
-            System.out.println("POP3 Server started on port " + PORT);
-            while (true) {
-                Socket clientSocket = serverSocket.accept();
-                System.out.println("Connection from " + clientSocket.getInetAddress());
-                new Pop3Session(clientSocket).start();
+        gui = new ServerGUI("POP3 Server", PORT);
+        gui.setController(new ServerGUI.ServerController() {
+            @Override
+            public void onStart() { startServer(); }
+            @Override
+            public void onStop() { stopServer(); }
+        });
+    }
+
+    private static void startServer() {
+        try {
+            serverSocket = new ServerSocket(PORT);
+            running = true;
+            gui.setServerRunning(true);
+            gui.log("POP3 Server started on port " + PORT);
+
+            while (running) {
+                try {
+                    Socket clientSocket = serverSocket.accept();
+                    String clientAddr = clientSocket.getInetAddress().getHostAddress();
+                    gui.log("Connection from " + clientAddr);
+                    gui.clientConnected(clientAddr);
+                    new Pop3Session(clientSocket, gui, clientAddr).start();
+                } catch (SocketException e) {
+                    if (!running) break;
+                    throw e;
+                }
+            }
+        } catch (IOException e) {
+            if (running) e.printStackTrace();
+        } finally {
+            running = false;
+            gui.setServerRunning(false);
+        }
+    }
+
+    private static void stopServer() {
+        running = false;
+        try {
+            if (serverSocket != null && !serverSocket.isClosed()) {
+                serverSocket.close();
             }
         } catch (IOException e) {
             e.printStackTrace();
         }
     }
-
-
 }
 
 class Pop3Session extends Thread {
@@ -32,11 +67,17 @@ class Pop3Session extends Thread {
     private File userDir;
     private List<File> emails;
     private boolean authenticated;
-    private List<Boolean> deletionFlags; // Déclaration correcte
+    private List<Boolean> deletionFlags;
+    private ServerGUI gui;
+    private String clientAddr;
 
+    // POP3-04 FIX: Global lock registry to prevent concurrent access to same maildrop (RFC 1939 §8)
+    private static final ConcurrentHashMap<String, Boolean> mailboxLocks = new ConcurrentHashMap<>();
 
-    public Pop3Session(Socket socket) {
+    public Pop3Session(Socket socket, ServerGUI gui, String clientAddr) {
         this.socket = socket;
+        this.gui = gui;
+        this.clientAddr = clientAddr;
         this.authenticated = false;
     }
 
@@ -50,12 +91,12 @@ class Pop3Session extends Thread {
 
             String line;
             while ((line = in.readLine()) != null) {
-                System.out.println("Received: " + line);
+                gui.log("C: " + line);
                 String[] parts = line.split(" ", 2);
                 String command = parts[0].toUpperCase();
                 String argument = parts.length > 1 ? parts[1] : "";
 
-                switch (command.toUpperCase()) {
+                switch (command) {
                     case "USER":
                         handleUser(argument);
                         break;
@@ -79,20 +120,25 @@ class Pop3Session extends Thread {
                         break;
                     case "QUIT":
                         handleQuit();
-                        return; // Terminer la session
+                        return;
                     default:
                         out.println("-ERR Unknown command");
                         break;
                 }
-
             }
-            // Si la boucle se termine, cela signifie que la connexion a été interrompue sans QUIT.
-            if (authenticated) {
-                System.err.println("La connexion a été interrompue sans recevoir QUIT. Les suppressions marquées ne seront pas appliquées.");
+            // Connection dropped without QUIT — release lock if held
+            if (authenticated && username != null) {
+                mailboxLocks.remove(username);
+                gui.log("⚠ Connection dropped without QUIT. Lock released for: " + username);
             }
         } catch (IOException e) {
-            System.err.println("Erreur lors de la lecture de la connexion : " + e.getMessage());
+            gui.log("⚠ Connection error: " + e.getMessage());
         } finally {
+            // POP3-04 FIX: Always release the lock on unexpected disconnect
+            if (username != null) {
+                mailboxLocks.remove(username);
+            }
+            gui.clientDisconnected(clientAddr);
             try { socket.close(); } catch (IOException e) { /* Ignore */ }
         }
     }
@@ -113,16 +159,25 @@ class Pop3Session extends Thread {
             out.println("-ERR USER required first");
             return;
         }
-        // Pour simplifier, on suppose que "userDir" est le dossier de l'utilisateur déjà défini
+
+        // POP3-04 FIX: Acquire exclusive lock on the maildrop (RFC 1939 §8)
+        Boolean alreadyLocked = mailboxLocks.putIfAbsent(username, Boolean.TRUE);
+        if (alreadyLocked != null) {
+            out.println("-ERR Maildrop already locked by another session");
+            username = null;
+            return;
+        }
+
+        // NOTE: Password check intentionally skipped as per project requirements
         authenticated = true;
-        // Chargez les fichiers du répertoire dans une ArrayList mutable
+
         File[] files = userDir.listFiles();
         if (files == null) {
             emails = new ArrayList<>();
         } else {
             emails = new ArrayList<>(Arrays.asList(files));
         }
-        // Initialisez les flags de suppression : aucun email n'est marqué (false)
+
         deletionFlags = new ArrayList<>();
         for (int i = 0; i < emails.size(); i++) {
             deletionFlags.add(false);
@@ -130,15 +185,21 @@ class Pop3Session extends Thread {
         out.println("+OK Password accepted");
     }
 
-
-
     private void handleStat() {
         if (!authenticated) {
             out.println("-ERR Authentication required");
             return;
         }
-        long size = emails.stream().mapToLong(File::length).sum();
-        out.println("+OK " + emails.size() + " " + size);
+        // POP3-02 FIX: Exclude messages marked for deletion (RFC 1939 §5)
+        long size = 0;
+        int count = 0;
+        for (int i = 0; i < emails.size(); i++) {
+            if (!deletionFlags.get(i)) {
+                count++;
+                size += emails.get(i).length();
+            }
+        }
+        out.println("+OK " + count + " " + size);
     }
 
     private void handleList() {
@@ -146,9 +207,14 @@ class Pop3Session extends Thread {
             out.println("-ERR Authentication required");
             return;
         }
-        out.println("+OK " + emails.size() + " messages");
+        // POP3-02 FIX: Do not list messages marked for deletion (RFC 1939 §5)
+        int count = 0;
+        for (boolean flag : deletionFlags) if (!flag) count++;
+        out.println("+OK " + count + " messages");
         for (int i = 0; i < emails.size(); i++) {
-            out.println((i + 1) + " " + emails.get(i).length());
+            if (!deletionFlags.get(i)) {
+                out.println((i + 1) + " " + emails.get(i).length());
+            }
         }
         out.println(".");
     }
@@ -162,6 +228,11 @@ class Pop3Session extends Thread {
             int index = Integer.parseInt(arg) - 1;
             if (index < 0 || index >= emails.size()) {
                 out.println("-ERR No such message");
+                return;
+            }
+            // POP3-03 FIX: Reject RETR on messages marked for deletion (RFC 1939 §5)
+            if (deletionFlags.get(index)) {
+                out.println("-ERR Message marked for deletion");
                 return;
             }
             File emailFile = emails.get(index);
@@ -185,17 +256,15 @@ class Pop3Session extends Thread {
         }
         try {
             arg = arg.trim();
-            int index = Integer.parseInt(arg) - 1; // Les messages sont numérotés à partir de 1
+            int index = Integer.parseInt(arg) - 1;
             if (index < 0 || index >= emails.size()) {
                 out.println("-ERR No such message");
                 return;
             }
-            // Vérifier si le message est déjà marqué pour suppression
             if (deletionFlags.get(index)) {
                 out.println("-ERR Message already marked for deletion");
                 return;
             }
-            // Marquer le message pour suppression (ne pas le supprimer tout de suite)
             deletionFlags.set(index, true);
             out.println("+OK Message marked for deletion");
         } catch (NumberFormatException nfe) {
@@ -204,38 +273,36 @@ class Pop3Session extends Thread {
             out.println("-ERR Invalid message number");
         }
     }
+
     private void handleRset() {
         if (!authenticated) {
             out.println("-ERR Authentication required");
             return;
         }
-        // Remise à zéro de tous les flags de suppression
         for (int i = 0; i < deletionFlags.size(); i++) {
             deletionFlags.set(i, false);
         }
         out.println("+OK Deletion marks reset");
     }
 
-
-
-
     private void handleQuit() {
-        // Pour chaque email marqué pour suppression, supprimez le fichier
+        // Apply deletions on QUIT (RFC 1939 UPDATE state)
         for (int i = deletionFlags.size() - 1; i >= 0; i--) {
             if (deletionFlags.get(i)) {
                 File emailFile = emails.get(i);
                 if (emailFile.delete()) {
-                    System.out.println("Deleted email: " + emailFile.getAbsolutePath());
-                    // Optionnel : vous pouvez retirer l'email de la liste
+                    gui.log("Deleted email: " + emailFile.getAbsolutePath());
                     emails.remove(i);
                     deletionFlags.remove(i);
                 } else {
-                    System.err.println("Failed to delete email: " + emailFile.getAbsolutePath());
+                    gui.log("⚠ Failed to delete email: " + emailFile.getAbsolutePath());
                 }
             }
         }
+        // POP3-04 FIX: Release maildrop lock on QUIT (RFC 1939 §8)
+        if (username != null) {
+            mailboxLocks.remove(username);
+        }
         out.println("+OK POP3 server signing off");
     }
-
 }
-

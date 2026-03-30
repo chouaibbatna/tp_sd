@@ -5,18 +5,53 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 public class SmtpServer {
-    // Use a custom port (e.g., 2525) to avoid needing special privileges.
-    private static final int PORT = 25;
+    private static final int PORT = 2525;
+    private static ServerSocket serverSocket;
+    private static volatile boolean running = false;
+    private static ServerGUI gui;
 
     public static void main(String[] args) {
-        try (ServerSocket serverSocket = new ServerSocket(PORT)) {
-            System.out.println("SMTP Server started on port " + PORT);
-            // Continuously accept new client connections
-            while (true) {
-                Socket clientSocket = serverSocket.accept();
-                System.out.println("Connection from " + clientSocket.getInetAddress());
-                // Handle each connection in its own thread
-                new SmtpSession(clientSocket).start();
+        gui = new ServerGUI("SMTP Server", PORT);
+        gui.setController(new ServerGUI.ServerController() {
+            @Override
+            public void onStart() { startServer(); }
+            @Override
+            public void onStop() { stopServer(); }
+        });
+    }
+
+    private static void startServer() {
+        try {
+            serverSocket = new ServerSocket(PORT);
+            running = true;
+            gui.setServerRunning(true);
+            gui.log("SMTP Server started on port " + PORT);
+
+            while (running) {
+                try {
+                    Socket clientSocket = serverSocket.accept();
+                    String clientAddr = clientSocket.getInetAddress().getHostAddress();
+                    gui.log("Connection from " + clientAddr);
+                    gui.clientConnected(clientAddr);
+                    new SmtpSession(clientSocket, gui, clientAddr).start();
+                } catch (SocketException e) {
+                    if (!running) break; // Server was stopped
+                    throw e;
+                }
+            }
+        } catch (IOException e) {
+            if (running) e.printStackTrace();
+        } finally {
+            running = false;
+            gui.setServerRunning(false);
+        }
+    }
+
+    private static void stopServer() {
+        running = false;
+        try {
+            if (serverSocket != null && !serverSocket.isClosed()) {
+                serverSocket.close();
             }
         } catch (IOException e) {
             e.printStackTrace();
@@ -28,14 +63,15 @@ class SmtpSession extends Thread {
     private Socket socket;
     private BufferedReader in;
     private PrintWriter out;
+    private ServerGUI gui;
+    private String clientAddr;
 
-    // Finite state machine for the SMTP session
     private enum SmtpState {
-        CONNECTED,    // Connection established; waiting for HELO/EHLO.
-        HELO_RECEIVED, // HELO/EHLO received; ready for MAIL FROM.
-        MAIL_FROM_SET, // MAIL FROM command processed; ready for RCPT TO.
-        RCPT_TO_SET,   // At least one RCPT TO received; ready for DATA.
-        DATA_RECEIVING // DATA command received; reading email content.
+        CONNECTED,
+        HELO_RECEIVED,
+        MAIL_FROM_SET,
+        RCPT_TO_SET,
+        DATA_RECEIVING
     }
 
     private SmtpState state;
@@ -43,8 +79,10 @@ class SmtpSession extends Thread {
     private List<String> recipients;
     private StringBuilder dataBuffer;
 
-    public SmtpSession(Socket socket) {
+    public SmtpSession(Socket socket, ServerGUI gui, String clientAddr) {
         this.socket = socket;
+        this.gui = gui;
+        this.clientAddr = clientAddr;
         this.state = SmtpState.CONNECTED;
         this.recipients = new ArrayList<>();
         this.dataBuffer = new StringBuilder();
@@ -53,208 +91,152 @@ class SmtpSession extends Thread {
     @Override
     public void run() {
         try {
-            in  = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+            // SMTP-03 FIX: Add read timeout (5 minutes per RFC 5321 §4.5.3.2)
+            socket.setSoTimeout(300_000);
+
+            in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
             out = new PrintWriter(socket.getOutputStream(), true);
 
-            // Send initial greeting (RFC 5321 specifies a 220 response)
-            out.println("220 smtp.example.com Service Ready");
+            out.println("220 localhost SMTP Server Ready");
 
             String line;
             while ((line = in.readLine()) != null) {
-                System.out.println("Received: " + line);
-                // If we are in DATA receiving state, accumulate message lines
+                gui.log("C: " + line);
+                // SMTP-04 FIX: Normalize command to uppercase for case-insensitive matching (RFC 5321 §2.4)
+                String upperLine = line.toUpperCase();
+
                 if (state == SmtpState.DATA_RECEIVING) {
-                    // End of DATA input is signaled by a single dot on a line.
                     if (line.equals(".")) {
-                        // Store the email and reset for next message.
-                        storeEmail(dataBuffer.toString());
-                        dataBuffer.setLength(0);
-                        // After DATA, we allow additional RCPT TO commands for new messages,
-                        // or can reset to HELO_RECEIVED depending on design.
+                        saveEmail();
+                        gui.log("Message livré avec succès");
+                        out.println("250 OK Message delivered");
                         state = SmtpState.HELO_RECEIVED;
-                        out.println("250 OK: Message accepted for delivery");
+                        sender = null;
+                        recipients.clear();
+                        dataBuffer = new StringBuilder();
                     } else {
+                        // SMTP-08 FIX: Handle dot-stuffing (RFC 5321 §4.5.2)
+                        if (line.startsWith("..")) {
+                            line = line.substring(1);
+                        }
                         dataBuffer.append(line).append("\r\n");
                     }
                     continue;
                 }
 
-                // Process commands outside of DATA state.
-                String command = extractToken(line).toUpperCase();
-                String argument = extractArgument(line);
-
-                switch (command) {
-                    case "HELO":
-                    case "EHLO":
-                        handleHelo(argument);
-                        break;
-                    case "MAIL":
-                        handleMailFrom(argument);
-                        break;
-                    case "RCPT":
-                        handleRcptTo(argument);
-                        break;
-                    case "DATA":
-                        handleData();
-                        break;
-                    case "QUIT":
-                        handleQuit();
-                        return; // Terminate session after QUIT.
-                    default:
-                        out.println("500 Command unrecognized");
-                        break;
+                if (upperLine.startsWith("HELO") || upperLine.startsWith("EHLO")) {
+                    state = SmtpState.HELO_RECEIVED;
+                    sender = null;
+                    recipients.clear();
+                    out.println("250 Hello " + line.substring(4).trim());
+                } else if (upperLine.startsWith("MAIL FROM:")) {
+                    if (state == SmtpState.CONNECTED) {
+                        out.println("503 Bad sequence of commands - send HELO first");
+                        continue;
+                    }
+                    sender = extractAddress(line.substring(10));
+                    recipients.clear();
+                    state = SmtpState.MAIL_FROM_SET;
+                    out.println("250 OK Sender: " + sender);
+                } else if (upperLine.startsWith("RCPT TO:")) {
+                    if (state != SmtpState.MAIL_FROM_SET && state != SmtpState.RCPT_TO_SET) {
+                        out.println("503 Bad sequence of commands");
+                        continue;
+                    }
+                    String recipient = extractAddress(line.substring(8));
+                    recipients.add(recipient);
+                    state = SmtpState.RCPT_TO_SET;
+                    out.println("250 OK Recipient: " + recipient);
+                } else if (upperLine.equals("DATA")) {
+                    if (state != SmtpState.RCPT_TO_SET) {
+                        out.println("503 Bad sequence of commands");
+                        continue;
+                    }
+                    state = SmtpState.DATA_RECEIVING;
+                    dataBuffer = new StringBuilder();
+                    out.println("354 Start input; end with <CRLF>.<CRLF>");
+                } else if (upperLine.equals("RSET")) {
+                    state = SmtpState.HELO_RECEIVED;
+                    sender = null;
+                    recipients.clear();
+                    dataBuffer = new StringBuilder();
+                    out.println("250 OK Reset");
+                } else if (upperLine.equals("NOOP")) {
+                    out.println("250 OK");
+                } else if (upperLine.equals("QUIT")) {
+                    gui.log("Client a envoyé QUIT");
+                    out.println("221 Bye");
+                    break;
+                } else {
+                    out.println("500 Command unrecognized");
                 }
             }
-            // Si la boucle se termine alors que nous étions en train de recevoir les données,
-            // cela signifie que la connexion a été interrompue avant la réception du point final.
-            if (state == SmtpState.DATA_RECEIVING) {
-                System.err.println("Connection interrupted during DATA phase. Email incomplete, not stored.");
-            }
+        } catch (SocketTimeoutException e) {
+            gui.log("⚠ Session timed out: " + e.getMessage());
+            out.println("421 Timeout: closing transmission channel");
         } catch (IOException e) {
             e.printStackTrace();
         } finally {
+            gui.clientDisconnected(clientAddr);
             try { socket.close(); } catch (IOException e) { /* ignore */ }
         }
     }
 
-    private void handleHelo(String arg) {
-        // Reset any previous session data
-        state = SmtpState.HELO_RECEIVED;
-        sender = "";
-        recipients.clear();
-        out.println("250 Hello " + arg);
+    private String extractAddress(String input) {
+        input = input.trim();
+        if (input.startsWith("<") && input.endsWith(">")) {
+            return input.substring(1, input.length() - 1);
+        }
+        return input;
     }
 
-    private void handleMailFrom(String arg) {
-        // Vérifier que l'argument correspond exactement au format "FROM:<email>"
-        // L'expression régulière vérifie que la chaîne commence par "FROM:", suivie de zéro ou plusieurs espaces,
-        // puis d'une adresse email entre chevrons et rien d'autre.
-        if (!arg.toUpperCase().matches("^FROM:\\s*<[^>]+>$")) {
-            out.println("501 Syntax error in parameters or arguments");
-            return;
+    private void saveEmail() {
+        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+        String emailContent = "From: " + sender + "\r\n";
+        for (String recipient : recipients) {
+            emailContent += "To: " + recipient + "\r\n";
         }
-        // Extraire l'adresse email en retirant "FROM:" et les chevrons.
-        String potentialEmail = arg.substring(5).trim();  // Extrait ce qui suit "FROM:"
-        // Retirer les chevrons (< et >)
-        potentialEmail = potentialEmail.substring(1, potentialEmail.length() - 1).trim();
-
-        String email = extractEmail(potentialEmail);
-        if (email == null) {
-            out.println("501 Syntax error in parameters or arguments");
-            return;
-        }
-        sender = email;
-        state = SmtpState.MAIL_FROM_SET;
-        out.println("250 OK");
-    }
-
-    private void handleRcptTo(String arg) {
-        if (state != SmtpState.MAIL_FROM_SET && state != SmtpState.RCPT_TO_SET) {
-            out.println("503 Bad sequence of commands");
-            return;
-        }
-        if (!arg.toUpperCase().startsWith("TO:")) {
-            out.println("501 Syntax error in parameters or arguments");
-            return;
-        }
-        String potentialEmail = arg.substring(3).trim();
-        String email = extractEmail(potentialEmail);
-        if (email == null) {
-            out.println("501 Syntax error in parameters or arguments");
-            return;
-        }
-
-        // Check if the recipient's directory exists.
-        // The user directory is assumed to be "mailserver/username" where username is the part before '@'.
-        String username = email.split("@")[0];
-        File userDir = new File(System.getProperty("user.dir") + "/mailserver/" + username);
-        if (!userDir.exists()) {
-            boolean created = userDir.mkdirs();  // Create user directory
-            if (!created) {
-                out.println("550 Failed to create user directory");
-                return;
+        String[] dataLines = dataBuffer.toString().split("\r\n");
+        String subject = "(No Subject)";
+        StringBuilder body = new StringBuilder();
+        boolean inHeaders = true;
+        boolean hasSubjectHeader = false;
+        for (String dataLine : dataLines) {
+            if (inHeaders) {
+                if (dataLine.toLowerCase().startsWith("subject:")) {
+                    subject = dataLine.substring(8).trim();
+                    hasSubjectHeader = true;
+                } else if (dataLine.isEmpty()) {
+                    inHeaders = false;
+                }
+            } else {
+                if (body.length() > 0) body.append("\r\n");
+                body.append(dataLine);
             }
         }
-
-
-        recipients.add(email);
-        state = SmtpState.RCPT_TO_SET;
-        out.println("250 OK");
-    }
-
-    private void handleData() {
-        if (state != SmtpState.RCPT_TO_SET || recipients.isEmpty()) {
-            out.println("503 Bad sequence of commands");
-            return;
+        if (!hasSubjectHeader && body.length() == 0) {
+            body.append(dataBuffer.toString().trim());
         }
-        state = SmtpState.DATA_RECEIVING;
-        out.println("354 Start mail input; end with <CRLF>.<CRLF>");
-    }
-
-    private void handleQuit() {
-        out.println("221 smtp.example.com Service closing transmission channel");
-    }
-
-    // Helper to extract the first token (command) from the input line.
-    private String extractToken(String line) {
-        String[] parts = line.split(" ");
-        return parts.length > 0 ? parts[0] : "";
-    }
-
-    // Helper to extract the argument portion (everything after the command).
-    private String extractArgument(String line) {
-        int index = line.indexOf(' ');
-        return index > 0 ? line.substring(index).trim() : "";
-    }
-
-    // Simple email extraction: removes angle brackets and performs a basic validation.
-    private String extractEmail(String input) {
-        // Remove any surrounding angle brackets.
-        input = input.replaceAll("[<>]", "");
-        if (input.contains("@") && input.indexOf("@") > 0 && input.indexOf("@") < input.length() - 1) {
-            return input;
-        }
-        return null;
-    }
-
-    // Store the email for each recipient in the corresponding user directory.
-    // Files are named using the current timestamp.
-
-    private void storeEmail(String data) {
-        // Use a readable timestamp format (YYYYMMDD_HHMMSS)
-        String timestamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
+        emailContent += "Subject: " + subject + "\r\n";
+        emailContent += "Date: " + new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).format(new Date()) + "\r\n";
+        emailContent += "\r\n";
+        emailContent += body.toString();
 
         for (String recipient : recipients) {
-            // Extract username (before @)
-            String username = recipient.split("@")[0];
-
-            // Define user directory path
+            String username = recipient.contains("@") ? recipient.split("@")[0] : recipient;
             File userDir = new File("mailserver/" + username);
-
-            // Ensure the directory exists
             if (!userDir.exists()) {
-                userDir.mkdirs();  // Create if missing
+                userDir.mkdirs();
+                gui.log("Created new mailbox for user: " + username);
             }
-
-            // Define email file path
             File emailFile = new File(userDir, timestamp + ".txt");
-
-            // Write email content
             try (PrintWriter writer = new PrintWriter(new FileWriter(emailFile))) {
-                // Basic email headers (RFC 5322)
-                writer.println("From: " + sender);
-                writer.println("To: " + String.join(", ", recipients));
-                writer.println("Date: " + new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z").format(new Date()));
-                writer.println("Subject: Test Email");
-                writer.println();
-                writer.print(data);
-
-                // Log success
-                System.out.println(" Stored email for " + recipient + " in " + emailFile.getAbsolutePath());
+                writer.print(emailContent);
+                gui.log("Email saved: " + emailFile.getAbsolutePath());
+                gui.log("Email reçu pour " + username + " de " + sender);
             } catch (IOException e) {
-                System.err.println(" Error storing email: " + e.getMessage());
+                gui.log("⚠ Failed to save email: " + e.getMessage());
             }
         }
     }
 }
-

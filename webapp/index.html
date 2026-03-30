@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebMail — Système de Messagerie</title>
+    <meta name="description" content="Interface web de messagerie pour le système distribué SMTP/POP3/IMAP">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- ============ LOGIN SCREEN ============ -->
+    <div id="login-screen" class="screen active">
+        <div class="login-container">
+            <div class="login-card">
+                <div class="login-header">
+                    <div class="logo">
+                        <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                            <rect width="48" height="48" rx="12" fill="url(#logo-grad)"/>
+                            <path d="M12 16L24 26L36 16" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M12 16H36V32C36 33.1 35.1 34 34 34H14C12.9 34 12 33.1 12 32V16Z" stroke="white" stroke-width="2" fill="none"/>
+                            <defs><linearGradient id="logo-grad" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#6366f1"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+                        </svg>
+                    </div>
+                    <h1>WebMail</h1>
+                    <p class="subtitle">Système de Messagerie Distribué</p>
+                </div>
+                <form id="login-form" autocomplete="off">
+                    <div class="input-group">
+                        <label for="login-username">Nom d'utilisateur</label>
+                        <input type="text" id="login-username" placeholder="ex: bob, user1, user2" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary" id="login-btn">
+                        <span>Se connecter</span>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </button>
+                    <p class="login-hint">Entrez votre nom d'utilisateur pour accéder à votre boîte de réception</p>
+                </form>
+                <div id="login-error" class="error-message" style="display:none;"></div>
+            </div>
+
+            <div class="server-status">
+                <h3>État des serveurs</h3>
+                <div class="status-grid">
+                    <div class="status-item">
+                        <span class="status-dot"></span>
+                        <span>SMTP</span>
+                        <span class="status-port">:2525</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-dot"></span>
+                        <span>POP3</span>
+                        <span class="status-port">:110</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-dot"></span>
+                        <span>IMAP</span>
+                        <span class="status-port">:1430</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="status-dot active"></span>
+                        <span>Web</span>
+                        <span class="status-port">:8080</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ MAIN APP ============ -->
+    <div id="app-screen" class="screen">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="logo-small">
+                    <svg width="32" height="32" viewBox="0 0 48 48" fill="none">
+                        <rect width="48" height="48" rx="12" fill="url(#logo-grad2)"/>
+                        <path d="M12 16L24 26L36 16" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M12 16H36V32C36 33.1 35.1 34 34 34H14C12.9 34 12 33.1 12 32V16Z" stroke="white" stroke-width="2" fill="none"/>
+                        <defs><linearGradient id="logo-grad2" x1="0" y1="0" x2="48" y2="48"><stop stop-color="#6366f1"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+                    </svg>
+                </div>
+                <span class="logo-text">WebMail</span>
+            </div>
+
+            <button class="btn btn-compose" id="btn-compose">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Nouveau message</span>
+            </button>
+
+            <nav class="sidebar-nav">
+                <a href="#" class="nav-item active" id="nav-inbox" data-view="inbox">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h7l2 3h4l2-3h4"/></svg>
+                    <span>Boîte de réception</span>
+                    <span class="badge" id="inbox-count">0</span>
+                </a>
+                <a href="#" class="nav-item" id="nav-sent" data-view="sent">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                    <span>Envoyés</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="user-info">
+                    <div class="user-avatar" id="user-avatar">U</div>
+                    <span class="user-name" id="user-name">User</span>
+                </div>
+                <button class="btn-icon" id="btn-logout" title="Déconnexion">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+                </button>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Inbox View -->
+            <div id="view-inbox" class="view active">
+                <div class="view-header">
+                    <h2>Boîte de réception</h2>
+                    <button class="btn btn-refresh" id="btn-refresh" title="Actualiser">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                        <span>Actualiser</span>
+                    </button>
+                </div>
+                <div id="email-list" class="email-list">
+                    <div class="empty-state">
+                        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h7l2 3h4l2-3h4"/></svg>
+                        <p>Aucun email</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Email Detail View -->
+            <div id="view-email" class="view">
+                <div class="view-header">
+                    <button class="btn btn-back" id="btn-back">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                        <span>Retour</span>
+                    </button>
+                    <div class="email-actions">
+                        <button class="btn btn-delete" id="btn-delete-email" title="Supprimer">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                            <span>Supprimer</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="email-detail" class="email-detail">
+                    <!-- Filled dynamically -->
+                </div>
+            </div>
+
+            <!-- Compose View -->
+            <div id="view-compose" class="view">
+                <div class="view-header">
+                    <button class="btn btn-back" id="btn-compose-back">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                        <span>Annuler</span>
+                    </button>
+                    <h2>Nouveau message</h2>
+                </div>
+                <form id="compose-form" class="compose-form">
+                    <div class="compose-field">
+                        <label>De</label>
+                        <input type="text" id="compose-from" readonly>
+                    </div>
+                    <div class="compose-field">
+                        <label>À</label>
+                        <input type="text" id="compose-to" placeholder="destinataire@example.com" required>
+                    </div>
+                    <div class="compose-field">
+                        <label>Objet</label>
+                        <input type="text" id="compose-subject" placeholder="Objet du message">
+                    </div>
+                    <div class="compose-body">
+                        <textarea id="compose-body" placeholder="Écrivez votre message ici..." required></textarea>
+                    </div>
+                    <div class="compose-actions">
+                        <button type="submit" class="btn btn-primary btn-send" id="btn-send">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                            <span>Envoyer</span>
+                        </button>
+                    </div>
+                    <div id="compose-status" class="compose-status" style="display:none;"></div>
+                </form>
+            </div>
+        </main>
+    </div>
+
+    <!-- Toast notification -->
+    <div id="toast" class="toast"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>
